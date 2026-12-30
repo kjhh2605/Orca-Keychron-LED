@@ -30,13 +30,32 @@ def orca_client(args):
     from .sessions import SessionClient
     status = args.status_file if args.command == "run" else None
     cache = status.with_name("user-sessions.json") if status else None
-    return SessionClient(installed_version=OrcaBundle().version, cache=cache, previous_status=status)
+    policy = (status.parent if status else Path("runtime")) / "session-compat.json"
+    return SessionClient(installed_version=OrcaBundle().version, cache=cache, previous_status=status,
+                         local_policy=policy)
+
+
+def verify_sessions():
+    from .orca_compat import OrcaBundle
+    from .sessions import SessionClient, can_verify_session
+    version = OrcaBundle().version
+    snapshot = SessionClient(installed_version=version).snapshot()
+    if not snapshot["supported"]:
+        print("Orca를 실행하고 업데이트 후 다시 열었는지 확인하세요. (" + snapshot["reason"] + ")")
+        return 1
+    if not can_verify_session(snapshot):
+        print("Orca 창을 하나만 열고 F키가 배정된 세션 탭을 선택한 뒤 다시 시도하세요.")
+        return 2
+    atomic_json(Path("runtime/session-compat.json"), {"schema": 1, "verified_session_versions": [version]})
+    print(f"Orca {version} · 세션 모드에서 F키 이동을 사용할 수 있습니다.")
+    return 0
 
 
 def main():
     parser = argparse.ArgumentParser(description="Orca × Keychron K10 Pro")
     parser.add_argument("--helper", type=Path)
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("verify-sessions", help="Verify the active session and save this Orca version locally")
     sub.add_parser("devices", help="Read-only keyboard and permission diagnostics")
     usb = sub.add_parser("verify-usb", help="Query the custom firmware identity over USB")
     usb.add_argument("--receipt-file", type=Path, help="Also record USB theme capability")
@@ -74,6 +93,8 @@ def main():
         return 0
     if args.command in ("run", "demo") and not args.firmware_installed:
         parser.error("Install and verify this project's firmware first; then use --firmware-installed. Stock firmware is unsupported.")
+    if args.command == "verify-sessions":
+        return verify_sessions()
     if args.command == "orca-status":
         print(json.dumps(orca_client(args).snapshot(), ensure_ascii=False, indent=2))
         return 0

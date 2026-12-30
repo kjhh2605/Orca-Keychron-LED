@@ -359,6 +359,38 @@ class SessionTests(unittest.TestCase):
             self.client.select("a")
         self.assertFalse(any(op == "session.tabs.activate" for op, _, _ in self.rpc.calls))
 
+    def test_local_verification_is_live_and_version_specific(self):
+        from unittest.mock import patch
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from orca_led.__main__ import verify_sessions
+
+        self.rpc.version = "9.0.0"
+        self.rpc.active = self.add("first", chat=False)["id"]
+        client = self.start()
+        policy = self.root / "session-compat.json"
+        client.local_policy = policy
+        policy.write_text("invalid")
+        self.assertEqual(client.snapshot()["compatibility"], "unverified")
+        with patch("orca_led.orca_compat.OrcaBundle") as bundle, \
+                patch("orca_led.sessions.SessionClient", return_value=client), \
+                patch("orca_led.__main__.Path", return_value=policy), redirect_stdout(StringIO()):
+            bundle.return_value.version = self.rpc.version
+            self.rpc.windows *= 2
+            self.assertEqual(verify_sessions(), 2)
+            self.assertEqual(policy.read_text(), "invalid")
+            self.rpc.windows.pop()
+            self.assertEqual(verify_sessions(), 2)
+            self.rpc.tabs[0]["isActive"] = True
+            self.assertEqual(verify_sessions(), 0)
+            self.assertEqual(client.snapshot()["compatibility"], "verified")
+            saved = policy.read_bytes()
+            self.rpc.version = "9.0.1"
+            self.assertEqual(verify_sessions(), 1)
+            self.assertEqual(policy.read_bytes(), saved)
+            client.installed_version = self.rpc.version
+            self.assertEqual(client.snapshot()["compatibility"], "unverified")
+
     def test_workspace_compatibility_reads_new_chat_status(self):
         self.add("a", "done", outcome="success")
         summary = OrcaClient(rpc=self.rpc).inventory()["workspaces"]["repo::/project"]

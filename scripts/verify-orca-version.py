@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from orca_led.cdp_ui import DEFAULT_CDP_PORT, CDPUIProvider  # noqa: E402
 from orca_led.orca import OrcaClient, OrcaError, OrcaRPC  # noqa: E402
-from orca_led.sessions import SessionClient  # noqa: E402
+from orca_led.sessions import SessionClient, can_verify_session  # noqa: E402
 from orca_led.orca_compat import COMPAT_FILE, CompatError, OrcaBundle, discover_installed, is_verified, mark_verified  # noqa: E402
 
 
@@ -42,8 +42,7 @@ def check_sessions(dry_run: bool) -> int:
     assigned = [row for row in result["slots"] if row["id"]]
     print(f"[통과] Orca {version} · 로컬 세션 {result['total_slots']}개 · F키 배정 {len(assigned)}개")
     print(dict(Counter(row["state_name"] for row in assigned)))
-    if (not assigned or not any(row["selectable"] and row["id"] == result["selected_id"]
-                                and row["state_name"] != "unknown" for row in assigned)):
+    if not can_verify_session(result):
         print("[건너뜀] Orca 창 하나에서 상태가 확인되는 배정 세션을 선택하세요. 검증 기록은 유지됩니다.")
         return 2
     print("[통과] 현재 창과 선택 탭이 배정된 세션과 일치합니다.")

@@ -82,6 +82,15 @@ precondition(find("연동 시작")?.isEnabled == true)
 precondition(find("USB 펌웨어 확인", in: find("연결 상태 및 문제 해결")!.submenu!)?.isEnabled == true)
 render(3, verified: false)
 precondition(find("LED만 연동 중") != nil && keys(menu).count == 3)
+precondition(find("현재 버전 검증")?.action == #selector(StatusAppDelegate.verifyVersion))
+app.verifyingVersion = true
+render(3, verified: false)
+precondition(find("현재 버전 검증 중")?.isEnabled == false)
+app.verifyingVersion = false
+app.connection = .cdp
+render(3, verified: false)
+precondition(find("현재 버전 검증") == nil)
+app.connection = .sessions
 render(3, transport: "disconnected_or_error", checks: [Check(kind: .keyboard, detail: "전송 실패", level: .error)])
 precondition(find("Bluetooth 연결 확인 필요") != nil && keys(menu).isEmpty)
 precondition(find("연결·권한 확인")?.action == #selector(StatusAppDelegate.showDiagnostics))

@@ -124,6 +124,10 @@ extension StatusAppDelegate {
         if let action = info.shortcut {
             item("연결·권한 확인…", icon: "stethoscope", action: action)
         }
+        if connection == .sessions {
+            item(verifyingVersion ? "현재 버전 검증 중…" : "현재 버전 검증", icon: "checkmark.shield",
+                 action: #selector(verifyVersion), enabled: !verifyingVersion)
+        }
         addPermissionItems(checks, to: menu)
         if !rows.isEmpty {
             menu.addItem(.separator())

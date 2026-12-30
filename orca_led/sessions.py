@@ -101,12 +101,19 @@ def _delegated(*sources):
     return False
 
 
+def can_verify_session(snapshot):
+    return snapshot["supported"] and any(
+        row["id"] and row["selectable"] and row["id"] == snapshot["selected_id"]
+        and row["state_name"] != "unknown" for row in snapshot["slots"])
+
+
 class SessionClient(OrcaClient):
     """Pack sessions from F1, preserving the relative order of surviving keys."""
 
-    def __init__(self, *, installed_version: str, origins=None, cache=None, previous_status=None, **kwargs):
+    def __init__(self, *, installed_version: str, origins=None, cache=None, previous_status=None, local_policy=None, **kwargs):
         super().__init__(**kwargs)
         self.installed_version = installed_version
+        self.local_policy = local_policy
         self.origins = origins or UserSessions(self.rpc.metadata_path.parent, cache=cache)
         self.previous_status = previous_status
         self.positions = {}
@@ -222,12 +229,14 @@ class SessionClient(OrcaClient):
         self.active_workspace = current
         self.positions = positions
         self.routes = {sid: routes[sid] for sid in chosen}
+        verified = is_verified(version, sessions=True) or (
+            self.local_policy is not None and is_verified(version, self.local_policy, sessions=True))
         return {"supported": True, "app_running": True, "source": "orca-sessions",
                 "runtime_id": runtime_id, "window_id": status["authoritativeWindowId"],
                 "active_view": "terminal", "selected_id": selected if selected in positions else None, "captured_at": now,
                 "total_slots": len(allowed), "excluded_sessions": len(rows) - len(allowed),
                 "slots": slots, "app_version": version,
-                "compatibility": "verified" if is_verified(version, sessions=True) else "unverified"}
+                "compatibility": "verified" if verified else "unverified"}
 
     def _target(self, target_id):
         current = self.snapshot()

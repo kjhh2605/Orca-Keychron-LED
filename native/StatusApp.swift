@@ -38,6 +38,7 @@ final class StatusAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var lastMessage = "연동을 시작하면 F키에 Orca 상태가 표시됩니다."
     var starting = false
     var stopping = false
+    var verifyingVersion = false
     var restartAfterStop = false
     var quitting = false
     var checkingFirmware = false
@@ -134,7 +135,13 @@ final class StatusAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // orca_led/orca_compat.json is the bridge's single list of live-verified
     // Orca versions. Other versions may run read-only (no F-key switching).
     func orcaVerified(_ version: String) -> Bool {
-        let url = project.appendingPathComponent("orca_led/orca_compat.json")
+        if connection == .sessions && policyContains(version, at: runtime.appendingPathComponent("session-compat.json")) {
+            return true
+        }
+        return policyContains(version, at: project.appendingPathComponent("orca_led/orca_compat.json"))
+    }
+
+    private func policyContains(_ version: String, at url: URL) -> Bool {
         guard let data = try? Data(contentsOf: url),
               let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               value["schema"] as? Int == 1,
@@ -761,6 +768,44 @@ final class StatusAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.addButton(withTitle: "확인")
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
+    }
+
+    @objc func verifyVersion() {
+        guard connection == .sessions, !verifyingVersion else { return }
+        verifyingVersion = true
+        refreshMenu()
+        let base = dataRoot
+        let env = environment()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let (ok, message) = Self.checkSessionVersion(base: base, environment: env)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.verifyingVersion = false
+                self.refreshMenu()
+                self.alert(ok ? "현재 버전 검증 완료" : "현재 버전 검증 실패", message)
+            }
+        }
+    }
+
+    static func checkSessionVersion(base: URL, environment: [String: String]) -> (Bool, String) {
+        guard let python = findPython() else { return (false, "Python 3.9 이상이 필요합니다.") }
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: python)
+        process.currentDirectoryURL = base
+        process.environment = environment
+        process.arguments = ["-m", "orca_led", "verify-sessions"]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = output
+        do {
+            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+            try process.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            let message = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            return (process.terminationStatus == 0, String(message.suffix(800)))
+        } catch { return (false, error.localizedDescription) }
     }
 
     @objc func openSettings() {
